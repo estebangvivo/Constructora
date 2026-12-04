@@ -10,6 +10,7 @@ import {
   toNumber,
 } from "@/features/treasury/lib/cash-helpers";
 import { round2 } from "@/features/treasury/lib/cash-labels";
+import { recordDailyCashMovement } from "@/features/treasury/lib/record-daily-cash-movement";
 import { normalizeCurrency } from "@/config/currencies";
 
 export type ActionResult =
@@ -127,58 +128,18 @@ export async function addDailyCashMovement(input: {
       return { ok: false, error: "Sin permiso." };
     }
 
-    const cashSession = await prisma.cashSession.findFirst({
-      where: {
-        id: input.sessionId,
-        organizationId: session.organizationId,
-      },
+    const recorded = await recordDailyCashMovement({
+      organizationId: session.organizationId,
+      userId: session.user.id,
+      sessionId: input.sessionId,
+      kind: input.kind,
+      amount: input.amount,
+      description: input.description,
     });
-    if (!cashSession) return { ok: false, error: "Sesión no encontrada." };
-    if (cashSession.status !== "OPEN") {
-      return { ok: false, error: "La caja no está abierta." };
-    }
+    if (!recorded.ok) return recorded;
 
-    const description = input.description.trim();
-    if (!description) return { ok: false, error: "La descripción es obligatoria." };
-
-    const abs = round2(Math.abs(Number(input.amount) || 0));
-    if (abs <= 0) return { ok: false, error: "El monto debe ser mayor a 0." };
-
-    let signed = abs;
-    if (input.kind === "EXPENSE") signed = -abs;
-    if (input.kind === "ADJUSTMENT") {
-      // Adjustment: positive amount = increase, allow negative via kind? Use signed from amount input
-      signed = round2(Number(input.amount) || 0);
-      if (signed === 0) return { ok: false, error: "El ajuste no puede ser 0." };
-    }
-
-    await prisma.$transaction(async (tx) => {
-      const register = await tx.cashRegister.findUniqueOrThrow({
-        where: { id: cashSession.registerId },
-      });
-      const balanceAfter = round2(toNumber(register.balance) + signed);
-
-      await tx.cashMovement.create({
-        data: {
-          organizationId: session.organizationId,
-          registerId: cashSession.registerId,
-          sessionId: cashSession.id,
-          type: input.kind,
-          amount: signed,
-          balanceAfter,
-          description,
-          createdById: session.user.id,
-        },
-      });
-
-      await tx.cashRegister.update({
-        where: { id: cashSession.registerId },
-        data: { balance: balanceAfter },
-      });
-    });
-
-    revalidateCash(cashSession.id);
-    return { ok: true, id: cashSession.id };
+    revalidateCash(recorded.sessionId);
+    return { ok: true, id: recorded.sessionId };
   } catch (error) {
     console.error("addDailyCashMovement", error);
     return {
