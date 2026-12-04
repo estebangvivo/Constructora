@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
         "192.168.0.207:3000",
         "www.bunas.com.ar",
         "bunas.com.ar",
+        "simpleobra.com.ar",
+        "www.simpleobra.com.ar",
       ],
     },
   },

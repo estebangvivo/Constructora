@@ -6,6 +6,7 @@ import {
   revokeJarvisToken,
   type JarvisTokenView,
 } from "@/features/jarvis/actions/token-actions";
+import { jarvisPublicUrl } from "@/features/jarvis/lib/public-url";
 
 function formatWhen(iso: string | null) {
   if (!iso) return null;
@@ -51,7 +52,9 @@ export function JarvisCashCard({ initial }: { initial: JarvisTokenView | null })
   }
 
   const envBlock = token
-    ? `SIMPLEOBRA_URL=${process.env.NEXT_PUBLIC_APP_URL ?? "https://tu-dominio"}
+    ? `SIMPLEOBRA_URL=${jarvisPublicUrl(
+        typeof window === "undefined" ? null : window.location.origin,
+      )}
 SIMPLEOBRA_TOKEN=${token}`
     : null;
 
