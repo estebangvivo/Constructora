@@ -1,12 +1,30 @@
 import type { ProjectStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { PROJECT_STATUS_LABEL } from "@/features/projects/lib/status";
 
 const OPEN_STATUSES: ProjectStatus[] = ["DRAFT", "ACTIVE", "ON_HOLD"];
+const CLOSED_STATUSES: ProjectStatus[] = ["COMPLETED", "CANCELLED"];
 
 const STATUS_RANK: Record<string, number> = {
   ACTIVE: 0,
   ON_HOLD: 1,
   DRAFT: 2,
+  COMPLETED: 3,
+  CANCELLED: 4,
+};
+
+export type JarvisProjectScope = "open" | "closed" | "all";
+
+export type JarvisProject = {
+  id: string;
+  code: string;
+  name: string;
+  status: ProjectStatus;
+  statusLabel: string;
+  city: string | null;
+  address: string | null;
+  clientName: string | null;
+  progressPct: number;
 };
 
 export type OpenProject = {
@@ -16,6 +34,78 @@ export type OpenProject = {
   status: "DRAFT" | "ACTIVE" | "ON_HOLD";
   city: string | null;
 };
+
+export function parseProjectScope(
+  value: string | null,
+): JarvisProjectScope | "invalid" {
+  const folded = (value ?? "").trim().toLowerCase();
+  if (!folded || folded === "open" || folded === "abiertas") return "open";
+  if (folded === "closed" || folded === "cerradas") return "closed";
+  if (folded === "all" || folded === "todas") return "all";
+  return "invalid";
+}
+
+function averageProgress(
+  tasks: { progressPct: { toNumber(): number } | number }[],
+) {
+  if (tasks.length === 0) return 0;
+  const sum = tasks.reduce((acc, task) => {
+    const value =
+      typeof task.progressPct === "number"
+        ? task.progressPct
+        : task.progressPct.toNumber();
+    return acc + value;
+  }, 0);
+  return Math.round(sum / tasks.length);
+}
+
+export async function listJarvisProjects(
+  organizationId: string,
+  scope: JarvisProjectScope = "open",
+): Promise<JarvisProject[]> {
+  const statuses =
+    scope === "closed"
+      ? CLOSED_STATUSES
+      : scope === "all"
+        ? [...OPEN_STATUSES, ...CLOSED_STATUSES]
+        : OPEN_STATUSES;
+
+  const rows = await prisma.project.findMany({
+    where: {
+      organizationId,
+      deletedAt: null,
+      status: { in: statuses },
+    },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      status: true,
+      city: true,
+      address: true,
+      client: { select: { name: true } },
+      tasks: { select: { progressPct: true } },
+    },
+  });
+
+  return rows
+    .map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      status: row.status,
+      statusLabel: PROJECT_STATUS_LABEL[row.status],
+      city: row.city,
+      address: row.address,
+      clientName: row.client?.name ?? null,
+      progressPct: averageProgress(row.tasks),
+    }))
+    .sort((a, b) => {
+      const byStatus = (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9);
+      if (byStatus !== 0) return byStatus;
+      return a.name.localeCompare(b.name, "es");
+    });
+}
 
 function fold(value: string) {
   return value
@@ -29,28 +119,14 @@ function fold(value: string) {
 export async function listOpenProjects(
   organizationId: string,
 ): Promise<OpenProject[]> {
-  const rows = await prisma.project.findMany({
-    where: {
-      organizationId,
-      deletedAt: null,
-      status: { in: OPEN_STATUSES },
-    },
-    select: { id: true, code: true, name: true, status: true, city: true },
-  });
-
-  return rows
-    .map((row) => ({
-      id: row.id,
-      code: row.code,
-      name: row.name,
-      status: row.status as OpenProject["status"],
-      city: row.city,
-    }))
-    .sort((a, b) => {
-      const byStatus = (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9);
-      if (byStatus !== 0) return byStatus;
-      return a.name.localeCompare(b.name, "es");
-    });
+  const rows = await listJarvisProjects(organizationId, "open");
+  return rows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    status: row.status as OpenProject["status"],
+    city: row.city,
+  }));
 }
 
 export type ResolvedProject =
