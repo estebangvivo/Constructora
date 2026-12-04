@@ -5,8 +5,14 @@ import { toNumber } from "@/features/treasury/lib/cash-helpers";
 import { round2 } from "@/features/treasury/lib/cash-labels";
 import { NoOpenCashError, postCashMovementFromTreasuryDoc } from "@/features/treasury/lib/cash-from-treasury";
 import { postBankMovementsFromTreasuryDoc } from "@/features/treasury/lib/bank-from-treasury";
-import { deliverChecksFromPostedPaymentOrder } from "@/features/treasury/lib/check-portfolio";
-import { applyPaymentOrderInvoiceBalances } from "@/features/treasury/lib/document-applications";
+import {
+  deliverChecksFromPostedPaymentOrder,
+  ingestChecksFromPostedReceipt,
+} from "@/features/treasury/lib/check-portfolio";
+import {
+  applyPaymentOrderInvoiceBalances,
+  applyReceiptCertificationBalances,
+} from "@/features/treasury/lib/document-applications";
 import { nextTreasuryNumber, syncBudgetItemsFromTreasury } from "@/features/treasury/lib/helpers";
 import {
   recordDailyCashMovement,
@@ -96,7 +102,7 @@ export type JarvisProjectRef = {
   name: string;
 };
 
-export type JarvisPaymentOrderRef = {
+export type JarvisTreasuryDocRef = {
   id: string;
   number: string;
   budgetItemAssigned: boolean;
@@ -126,36 +132,70 @@ async function singleBudgetItemId(projectId: string) {
 async function loadLinkedDocument(movementId: string, organizationId: string) {
   const movement = await prisma.cashMovement.findFirst({
     where: { id: movementId, organizationId },
-    select: { paymentOrderId: true },
+    select: { paymentOrderId: true, receiptId: true },
   });
-  if (!movement?.paymentOrderId) {
-    return { project: null, paymentOrder: null };
+  if (!movement) {
+    return { project: null, paymentOrder: null, receipt: null };
   }
-  const order = await prisma.paymentOrder.findFirst({
-    where: { id: movement.paymentOrderId, organizationId },
-    select: {
-      id: true,
-      number: true,
-      lines: {
-        take: 1,
-        select: {
-          budgetItemId: true,
-          project: { select: { id: true, code: true, name: true } },
+  if (movement.paymentOrderId) {
+    const order = await prisma.paymentOrder.findFirst({
+      where: { id: movement.paymentOrderId, organizationId },
+      select: {
+        id: true,
+        number: true,
+        lines: {
+          take: 1,
+          select: {
+            budgetItemId: true,
+            project: { select: { id: true, code: true, name: true } },
+          },
         },
       },
-    },
-  });
-  const line = order?.lines[0];
-  return {
-    project: line?.project ?? null,
-    paymentOrder: order
-      ? {
-          id: order.id,
-          number: order.number,
-          budgetItemAssigned: Boolean(line?.budgetItemId),
-        }
-      : null,
-  };
+    });
+    const line = order?.lines[0];
+    return {
+      project: line?.project ?? null,
+      paymentOrder: order
+        ? {
+            id: order.id,
+            number: order.number,
+            budgetItemAssigned: Boolean(line?.budgetItemId),
+          }
+        : null,
+      receipt: null,
+    };
+  }
+
+  if (movement.receiptId) {
+    const receipt = await prisma.receipt.findFirst({
+      where: { id: movement.receiptId, organizationId },
+      select: {
+        id: true,
+        number: true,
+        lines: {
+          take: 1,
+          select: {
+            budgetItemId: true,
+            project: { select: { id: true, code: true, name: true } },
+          },
+        },
+      },
+    });
+    const line = receipt?.lines[0];
+    return {
+      project: line?.project ?? null,
+      paymentOrder: null,
+      receipt: receipt
+        ? {
+            id: receipt.id,
+            number: receipt.number,
+            budgetItemAssigned: Boolean(line?.budgetItemId),
+          }
+        : null,
+    };
+  }
+
+  return { project: null, paymentOrder: null, receipt: null };
 }
 
 async function postExpenseOnProject(input: {
@@ -319,6 +359,172 @@ async function postExpenseOnProject(input: {
   }
 }
 
+async function postIncomeOnProject(input: {
+  actor: JarvisActor;
+  project: OpenProject;
+  amount: number;
+  description: string;
+  currency: string;
+  idempotencyKey?: string | null;
+}) {
+  const description = input.description.trim().slice(0, 240);
+  if (!description) {
+    return { ok: false as const, status: 400, error: "La descripción es obligatoria." };
+  }
+  const abs = round2(Math.abs(Number(input.amount) || 0));
+  if (abs <= 0) {
+    return { ok: false as const, status: 400, error: "El monto debe ser mayor a 0." };
+  }
+  if (abs > 999_999_999.99) {
+    return { ok: false as const, status: 400, error: "El monto es demasiado grande." };
+  }
+
+  const key = input.idempotencyKey?.trim() || null;
+  const budgetItemId = await singleBudgetItemId(input.project.id);
+
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      if (key) {
+        const prior = await tx.jarvisCashIdempotency.findUnique({
+          where: {
+            organizationId_key: {
+              organizationId: input.actor.organizationId,
+              key,
+            },
+          },
+        });
+        if (prior) return { replayed: true as const, movementId: prior.movementId };
+      }
+
+      const number = await nextTreasuryNumber(input.actor.organizationId, "REC", tx);
+      const receipt = await tx.receipt.create({
+        data: {
+          organizationId: input.actor.organizationId,
+          createdById: input.actor.userId,
+          number,
+          issueDate: todayArgentinaDate(),
+          status: "DRAFT",
+          paymentMethod: "CASH",
+          concept: description,
+          currency: input.currency,
+          totalAmount: abs,
+          notes: "Cargado desde Jarvis.",
+          lines: {
+            create: {
+              projectId: input.project.id,
+              budgetItemId,
+              description,
+              amount: abs,
+              sortOrder: 0,
+            },
+          },
+          payments: {
+            create: {
+              method: "CASH",
+              amount: abs,
+              sortOrder: 0,
+            },
+          },
+        },
+        include: { lines: true, payments: true },
+      });
+
+      await postCashMovementFromTreasuryDoc(tx, {
+        organizationId: input.actor.organizationId,
+        currency: input.currency,
+        amount: abs,
+        kind: "INCOME",
+        description: `Recibo ${receipt.number} · ${description}`,
+        receiptId: receipt.id,
+        createdById: input.actor.userId,
+      });
+      await ingestChecksFromPostedReceipt(tx, {
+        organizationId: input.actor.organizationId,
+        receiptId: receipt.id,
+        currency: input.currency,
+        drawerName: null,
+        payments: receipt.payments.map((payment) => ({
+          method: payment.method,
+          amount: payment.amount,
+          checkNumber: payment.checkNumber,
+          checkBank: payment.checkBank,
+          checkIssueDate: payment.checkIssueDate,
+          checkDueDate: payment.checkDueDate,
+          checkAccount: payment.checkAccount,
+          isElectronicCheck: payment.isElectronicCheck,
+        })),
+      });
+      await postBankMovementsFromTreasuryDoc(tx, {
+        organizationId: input.actor.organizationId,
+        currency: input.currency,
+        kind: "INCOME",
+        description: `Recibo ${receipt.number} · ${description}`,
+        receiptId: receipt.id,
+        createdById: input.actor.userId,
+        payments: receipt.payments,
+      });
+      await applyReceiptCertificationBalances(
+        tx,
+        input.actor.organizationId,
+        receipt.id,
+        1,
+      );
+      await tx.receipt.update({
+        where: { id: receipt.id },
+        data: { status: "POSTED", postedAt: new Date() },
+      });
+      await syncBudgetItemsFromTreasury(
+        tx,
+        input.actor.organizationId,
+        receipt.lines.map((line) => line.budgetItemId),
+      );
+
+      const movement = await tx.cashMovement.findFirst({
+        where: {
+          organizationId: input.actor.organizationId,
+          receiptId: receipt.id,
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (!movement) throw new Error("No se registró el ingreso en caja.");
+
+      if (key) {
+        await tx.jarvisCashIdempotency.create({
+          data: {
+            organizationId: input.actor.organizationId,
+            key,
+            movementId: movement.id,
+          },
+        });
+      }
+
+      return { replayed: false as const, movementId: movement.id };
+    });
+
+    return shapeRecorded(input.actor, created.movementId, created.replayed);
+  } catch (error) {
+    if (isUniqueConflict(error) && key) {
+      const prior = await prisma.jarvisCashIdempotency.findUnique({
+        where: {
+          organizationId_key: {
+            organizationId: input.actor.organizationId,
+            key,
+          },
+        },
+      });
+      if (prior) return shapeRecorded(input.actor, prior.movementId, true);
+    }
+    if (error instanceof NoOpenCashError) {
+      return {
+        ok: false as const,
+        status: 409,
+        error: `No hay una caja ${input.currency} abierta.`,
+      };
+    }
+    throw error;
+  }
+}
+
 async function shapeRecorded(
   actor: JarvisActor,
   movementId: string,
@@ -352,6 +558,7 @@ async function shapeRecorded(
     },
     project: linked.project,
     paymentOrder: linked.paymentOrder,
+    receipt: linked.receipt,
   };
 }
 
@@ -367,13 +574,6 @@ export async function postJarvisCashMovement(input: {
 }) {
   const currency = normalizeCurrency(input.currency ?? "ARS");
   const wantsProject = Boolean(input.projectId?.trim() || input.project?.trim());
-  if (wantsProject && input.direction !== "EXPENSE") {
-    return {
-      ok: false as const,
-      status: 400,
-      error: "La obra se asocia a un egreso.",
-    };
-  }
 
   const snapshot = await readOpenCash(input.actor, currency);
   if (!snapshot.session) {
@@ -397,7 +597,16 @@ export async function postJarvisCashMovement(input: {
       };
     }
     if (!resolved.ok) return resolved;
-    return postExpenseOnProject({
+    if (input.direction === "ADJUSTMENT") {
+      return {
+        ok: false as const,
+        status: 400,
+        error: "La obra se asocia a un ingreso o a un egreso.",
+      };
+    }
+    const postOnProject =
+      input.direction === "EXPENSE" ? postExpenseOnProject : postIncomeOnProject;
+    return postOnProject({
       actor: input.actor,
       project: resolved.project,
       amount: input.amount,

@@ -15,8 +15,8 @@ export const runtime = "nodejs";
  * Authorization: Bearer <token>
  * Idempotency-Key opcional: reintentar la misma clave no duplica el movimiento.
  *
- * { "direction": "EXPENSE", "amount": 15000, "description": "pago de ferretería", "currency": "ARS", "project": "Casa Gomez" }
- * project o projectId son opcionales. Si vienen, el egreso queda imputado a esa obra abierta.
+ * { "direction": "INCOME", "amount": 15000, "description": "certificación marzo", "currency": "ARS", "project": "Casa Gomez" }
+ * project o projectId son opcionales. En un egreso imputan una orden de pago; en un ingreso, un recibo.
  */
 export async function POST(request: Request) {
   const actor = await authenticateJarvis(request);
@@ -85,9 +85,13 @@ export async function POST(request: Request) {
     revalidatePath("/treasury");
     revalidatePath("/treasury/cash");
     revalidatePath("/treasury/payment-orders");
+    revalidatePath("/treasury/receipts");
     revalidatePath(`/treasury/cash/sessions/${result.movement.sessionId}`);
     if (result.paymentOrder) {
       revalidatePath(`/treasury/payment-orders/${result.paymentOrder.id}`);
+    }
+    if (result.receipt) {
+      revalidatePath(`/treasury/receipts/${result.receipt.id}`);
     }
     if (result.project) {
       revalidatePath(`/projects/${result.project.id}`);
@@ -98,6 +102,7 @@ export async function POST(request: Request) {
       movement: result.movement,
       project: result.project,
       paymentOrder: result.paymentOrder,
+      receipt: result.receipt,
     });
   } catch (error) {
     console.error("jarvis cash movement", error);
