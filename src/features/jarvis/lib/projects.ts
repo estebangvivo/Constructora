@@ -220,3 +220,76 @@ export async function resolveOpenProject(
     error: "No encontré una obra abierta con ese dato.",
   };
 }
+
+export type ResolvedJarvisProject =
+  | { ok: true; project: JarvisProject }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      projects?: JarvisProject[];
+    };
+
+/** Cualquier obra de la organización, abierta o cerrada. */
+export async function resolveJarvisProject(
+  organizationId: string,
+  input: { projectId?: string | null; project?: string | null },
+): Promise<ResolvedJarvisProject | null> {
+  const projectId = input.projectId?.trim() ?? "";
+  const query = input.project?.trim() ?? "";
+  if (!projectId && !query) return null;
+
+  const all = await listJarvisProjects(organizationId, "all");
+
+  if (projectId) {
+    const found = all.find((project) => project.id === projectId);
+    if (!found) return { ok: false, status: 404, error: "No encontré esa obra." };
+    return { ok: true, project: found };
+  }
+
+  const needle = fold(query);
+  if (needle.length < 2) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Indicá el código o el nombre de la obra.",
+    };
+  }
+
+  const byCode = all.filter((project) => fold(project.code) === needle);
+  const exact =
+    byCode.length > 0
+      ? byCode
+      : all.filter((project) => fold(project.name) === needle);
+  if (exact.length === 1) return { ok: true, project: exact[0] };
+  if (exact.length > 1) {
+    return {
+      ok: false,
+      status: 409,
+      error: "Hay más de una obra con ese nombre.",
+      projects: exact,
+    };
+  }
+
+  if (needle.length >= 3) {
+    const partial = all.filter(
+      (project) =>
+        fold(project.name).includes(needle) || fold(project.code).includes(needle),
+    );
+    if (partial.length === 1) return { ok: true, project: partial[0] };
+    if (partial.length > 1) {
+      return {
+        ok: false,
+        status: 409,
+        error: "Hay más de una obra que coincide.",
+        projects: partial,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: 404,
+    error: "No encontré una obra con ese dato.",
+  };
+}
