@@ -59,8 +59,9 @@ SIMPLEOBRA_TOKEN=${token}`
     <section className="mt-8 rounded-md border border-border bg-surface/60 p-4">
       <h2 className="font-display text-lg tracking-tight">Jarvis</h2>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-        Jarvis puede consultar si hay caja abierta y, después de que confirmes
-        en el chat, anotar un ingreso o un egreso a tu nombre. El token se
+        Jarvis puede consultar si hay caja abierta y listar las obras.
+        Después de que confirmes en el chat, anota un ingreso o un egreso a tu
+        nombre y puede dejar el egreso o el recibo imputado a una obra. El token se
         genera acá y se pega en el <span className="font-medium">.env</span> de
         Jarvis. Generar uno nuevo deja sin efecto el anterior.
       </p>
@@ -88,7 +89,8 @@ SIMPLEOBRA_TOKEN=${token}`
       {token ? (
         <p className="mt-2 text-sm text-muted-foreground">
           Copialo ahora. SimpleObra no lo vuelve a mostrar. Jarvis llama a{" "}
-          <span className="font-mono">GET /api/jarvis/cash</span> y{" "}
+          <span className="font-mono">GET /api/jarvis/cash</span>,{" "}
+          <span className="font-mono">GET /api/jarvis/projects</span> y{" "}
           <span className="font-mono">POST /api/jarvis/cash-movements</span> con{" "}
           <span className="font-mono">Authorization: Bearer</span>.
         </p>

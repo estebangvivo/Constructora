@@ -416,7 +416,7 @@ export const MANUAL_SECTIONS: ManualSection[] = [
       "Registrá ingresos/egresos/ajustes manuales, o imputá recibos/OP en efectivo.",
       "Al final del día: Cerrar → arqueo (contado) → opcional transferir a tesorería.",
       "Caja tesorería acumula esos cierres y permite depósitos/extracciones de control.",
-      "Jarvis: en la misma pantalla generá un token y pegalo en el .env de Jarvis. Consulta si hay caja abierta y, cuando confirmás en el chat, anota el ingreso o el egreso a tu nombre.",
+      "Jarvis: en la misma pantalla generá un token y pegalo en el .env de Jarvis. Consulta si hay caja abierta, lista las obras y, cuando confirmás en el chat, anota el ingreso o el egreso a tu nombre. Si nombra una obra, el egreso queda como orden de pago y el ingreso como recibo, ambos imputados a esa obra.",
     ],
     tips: [
       "Solo una caja diaria abierta por moneda a la vez.",
