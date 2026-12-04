@@ -62,7 +62,7 @@ SIMPLEOBRA_TOKEN=${token}`
     <section className="mt-8 rounded-md border border-border bg-surface/60 p-4">
       <h2 className="font-display text-lg tracking-tight">Jarvis</h2>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-        Jarvis puede consultar si hay caja abierta y listar las obras.
+        Jarvis puede consultar la caja, listar las obras y pedir el informe de una.
         Después de que confirmes en el chat, anota un ingreso o un egreso a tu
         nombre y puede dejar el egreso o el recibo imputado a una obra. El token se
         genera acá y se pega en el <span className="font-medium">.env</span> de
