@@ -52,6 +52,79 @@ async function main() {
     else fail("acepta fuerte", strong.error);
   });
 
+  await section("Telegram: obra y webhook", async () => {
+    const { extractObraQuery, obraQueryFromReply } = await import(
+      "../src/features/telegram/lib/parse-obra"
+    );
+    const { matchProjects } = await import(
+      "../src/features/telegram/lib/match-projects"
+    );
+    const { isValidTelegramWebhookSecret } = await import(
+      "../src/features/telegram/lib/webhook-auth"
+    );
+
+    const casa = extractObraQuery(
+      "cargar este gasto en la obra Casa Gomez",
+    );
+    if (casa === "Casa Gomez") pass("lee obra Casa Gomez");
+    else fail("lee obra Casa Gomez", String(casa));
+
+    const code = extractObraQuery("obra: OB-2026-001");
+    if (code === "OB-2026-001") pass("lee código de obra");
+    else fail("lee código de obra", String(code));
+
+    if (extractObraQuery("hola") === null) pass("ignora texto sin obra");
+    else fail("ignora texto sin obra", "devolvió un nombre");
+
+    const reply = obraQueryFromReply("Casa Gómez");
+    if (reply === "Casa Gómez") pass("respuesta suelta es el nombre");
+    else fail("respuesta suelta", String(reply));
+
+    const projects = [
+      {
+        id: "1",
+        name: "Casa Gómez",
+        code: "OB-1",
+        organizationName: "Buñas",
+      },
+      {
+        id: "2",
+        name: "Depósito Gomez",
+        code: "OB-2",
+        organizationName: "Buñas",
+      },
+      {
+        id: "3",
+        name: "Casa Gomez Norte",
+        code: "OB-3",
+        organizationName: "Buñas",
+      },
+    ];
+    const exact = matchProjects("Casa Gomez", projects);
+    if (exact.kind === "one" && exact.project.id === "1") {
+      pass("elige Casa Gómez");
+    } else fail("elige Casa Gómez", exact.kind);
+
+    const fuzzy = matchProjects("Gomez", projects);
+    if (fuzzy.kind === "many" && fuzzy.projects.length >= 2) {
+      pass("pide precisión si hay varias");
+    } else fail("ambiguo", fuzzy.kind);
+
+    const byCode = matchProjects("OB-2", projects);
+    if (byCode.kind === "one" && byCode.project.code === "OB-2") {
+      pass("elige por código");
+    } else fail("elige por código", byCode.kind);
+
+    const previous = process.env.TELEGRAM_WEBHOOK_SECRET;
+    process.env.TELEGRAM_WEBHOOK_SECRET = "secreto-test";
+    if (!isValidTelegramWebhookSecret("otro")) pass("rechaza secreto ajeno");
+    else fail("rechaza secreto ajeno", "aceptó");
+    if (isValidTelegramWebhookSecret("secreto-test")) pass("acepta secreto");
+    else fail("acepta secreto", "rechazó");
+    if (previous === undefined) delete process.env.TELEGRAM_WEBHOOK_SECRET;
+    else process.env.TELEGRAM_WEBHOOK_SECRET = previous;
+  });
+
   await section("Validación de teléfono", async () => {
     const { isValidWhatsAppPhone, normalizeWhatsAppPhone } = await import(
       "../src/features/treasury/lib/share-message"

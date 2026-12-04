@@ -16,6 +16,7 @@ const isPublicRoute = createRouteMatcher([
   "/api/webhooks(.*)",
   "/api/cron(.*)",
   "/api/billing/mercadopago/webhook(.*)",
+  "/api/telegram/webhook(.*)",
   // Única vista de turnero sin login
   "/turnero/pantalla(.*)",
   "/api/turnero/pantalla(.*)",

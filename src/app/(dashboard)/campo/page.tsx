@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { listProjects } from "@/features/projects/queries/get-projects";
 import { projectHref } from "@/config/navigation";
 import { getOrganizationSession } from "@/lib/auth";
+import { userCanUseTelegramPurchases } from "@/features/telegram/lib/accessible-projects";
+import { getTelegramLinkView } from "@/features/telegram/queries/link-status";
+import { TelegramLinkCard } from "@/features/telegram/components/telegram-link-card";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +17,10 @@ export default async function CampoPage() {
   const session = await getOrganizationSession();
   if (!session) redirect("/onboarding/planes");
 
+  const canUseTelegram = await userCanUseTelegramPurchases(session.user.id);
+  const telegramLink = canUseTelegram
+    ? await getTelegramLinkView(session.user.id)
+    : null;
   const projects = await listProjects("open");
 
   return (
@@ -85,6 +92,12 @@ export default async function CampoPage() {
           ))}
         </ul>
       )}
+
+      {telegramLink ? (
+        <div className="mt-8">
+          <TelegramLinkCard initial={telegramLink} />
+        </div>
+      ) : null}
     </div>
   );
 }

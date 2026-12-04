@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { saveProjectUploadFile } from "@/lib/uploads";
-import { extractInvoiceFromFile } from "@/features/purchases/lib/invoice-extract";
+import {
+  createDraftPurchaseInvoice,
+  matchSupplierByCuit,
+} from "@/features/purchases/lib/create-draft-invoice";
 import { parseLocalDate } from "@/features/schedule/lib/gantt-range";
-import { digitsOnly } from "@/lib/arca/tax-id";
 import { normalizeCurrency } from "@/config/currencies";
 import { stockInFromPurchaseInvoice } from "@/features/inventory/lib/stock-from-invoice";
 
@@ -54,44 +55,6 @@ function round2(n: number) {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
-async function matchSupplierByCuit(
-  organizationId: string,
-  projectId: string,
-  taxId: string | null,
-) {
-  if (!taxId) return null;
-  const digits = digitsOnly(taxId);
-  if (digits.length < 8) return null;
-
-  const suppliers = await prisma.supplier.findMany({
-    where: {
-      organizationId,
-      isActive: true,
-      OR: [
-        { taxId: { contains: digits } },
-        { taxId: { contains: taxId } },
-      ],
-    },
-    select: { id: true, taxId: true },
-    take: 10,
-  });
-
-  const exact = suppliers.find(
-    (s) => s.taxId && digitsOnly(s.taxId) === digits,
-  );
-  if (!exact) return null;
-
-  const linked = await prisma.projectSupplier.findFirst({
-    where: { projectId, supplierId: exact.id },
-  });
-  if (!linked) {
-    await prisma.projectSupplier.create({
-      data: { projectId, supplierId: exact.id, roleNotes: "Factura de compra" },
-    });
-  }
-  return exact.id;
-}
-
 export async function uploadPurchaseInvoice(
   formData: FormData,
 ): Promise<ActionResult> {
@@ -113,73 +76,12 @@ export async function uploadPurchaseInvoice(
       return { ok: false, error: "Subí la factura (PDF o imagen)." };
     }
 
-    const saved = await saveProjectUploadFile({
+    const invoice = await createDraftPurchaseInvoice({
+      organizationId: session.organizationId,
       projectId,
-      file,
-      folder: "invoices",
-      allowedKinds: "invoices",
-    });
-
-    const extracted = await extractInvoiceFromFile({
-      buffer: saved.buffer,
-      mimeType: saved.mimeType,
-      fileName: saved.fileName,
-    });
-
-    // Evitar choque de unique (projectId, number)
-    let number = extracted.number;
-    const exists = await prisma.purchaseInvoice.findFirst({
-      where: { projectId, number },
-      select: { id: true },
-    });
-    if (exists) {
-      number = `${number}-${Date.now().toString().slice(-4)}`;
-    }
-
-    const supplierId = await matchSupplierByCuit(
-      session.organizationId,
-      projectId,
-      extracted.supplierTaxId,
-    );
-
-    const invoice = await prisma.purchaseInvoice.create({
-      data: {
-        projectId,
-        supplierId,
-        number,
-        invoiceType: extracted.invoiceType,
-        pointOfSale: extracted.pointOfSale,
-        status: "DRAFT",
-        issueDate: optionalDate(extracted.issueDate ?? undefined),
-        dueDate: optionalDate(extracted.dueDate ?? undefined),
-        currency: normalizeCurrency(extracted.currency),
-        netAmount: extracted.netAmount,
-        taxAmount: extracted.taxAmount,
-        otherTaxes: extracted.otherTaxes,
-        totalAmount: extracted.totalAmount,
-        supplierTaxId: extracted.supplierTaxId,
-        supplierName: extracted.supplierName,
-        cae: extracted.cae,
-        caeDueDate: optionalDate(extracted.caeDueDate ?? undefined),
-        fileUrl: saved.fileUrl,
-        fileName: saved.fileName,
-        mimeType: saved.mimeType,
-        fileSize: saved.fileSize,
-        rawText: extracted.rawText || null,
-        extractionNotes: extracted.notes.join(" · ") || null,
-        confidencePct: extracted.confidencePct,
-        items: {
-          create: extracted.lines.map((line, index) => ({
-            description: line.description,
-            quantity: line.quantity,
-            unit: line.unit,
-            unitCost: line.unitCost,
-            taxPct: line.taxPct,
-            totalCost: line.totalCost,
-            sortOrder: index,
-          })),
-        },
-      },
+      buffer: Buffer.from(await file.arrayBuffer()),
+      fileName: file.name,
+      mimeType: file.type || "application/octet-stream",
     });
 
     revalidatePurchases(projectId, invoice.id);
