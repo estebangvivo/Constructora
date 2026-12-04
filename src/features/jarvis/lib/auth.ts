@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { isPlatformSuperadminEmail } from "@/features/auth/lib/platform-admin";
 
 const CASH_ROLES = ["ADMIN", "DIRECTOR", "RESIDENT"] as const;
 
@@ -15,6 +16,10 @@ export function hashJarvisToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+export type JarvisAuthFailure = { ok: false; error: string };
+export type JarvisAuthSuccess = { ok: true; actor: JarvisActor };
+export type JarvisAuthResult = JarvisAuthSuccess | JarvisAuthFailure;
+
 export function readBearer(request: Request) {
   const header = request.headers.get("authorization") ?? "";
   if (!header.startsWith("Bearer ")) return "";
@@ -23,9 +28,11 @@ export function readBearer(request: Request) {
 
 export async function authenticateJarvis(
   request: Request,
-): Promise<JarvisActor | null> {
+): Promise<JarvisAuthResult> {
   const token = readBearer(request);
-  if (token.length < 20) return null;
+  if (token.length < 20) {
+    return { ok: false, error: "Falta el token." };
+  }
 
   const row = await prisma.jarvisAccessToken.findUnique({
     where: { tokenHash: hashJarvisToken(token) },
@@ -41,7 +48,9 @@ export async function authenticateJarvis(
       },
     },
   });
-  if (!row || row.revokedAt || !row.user.isActive) return null;
+  if (!row) return { ok: false, error: "Token desconocido." };
+  if (row.revokedAt) return { ok: false, error: "El token fue revocado." };
+  if (!row.user.isActive) return { ok: false, error: "El usuario está inactivo." };
 
   const member = await prisma.organizationMember.findUnique({
     where: {
@@ -52,8 +61,22 @@ export async function authenticateJarvis(
     },
     select: { role: true },
   });
-  if (!member || !CASH_ROLES.includes(member.role as (typeof CASH_ROLES)[number])) {
-    return null;
+
+  // El superadmin de plataforma entra a cualquier empresa sin fila de membresía.
+  // La pantalla le deja generar el token; la API tiene que aceptarlo igual.
+  let role = member?.role ?? null;
+  if (!role && isPlatformSuperadminEmail(row.user.email)) {
+    const org = await prisma.organization.findUnique({
+      where: { id: row.organizationId },
+      select: { id: true },
+    });
+    if (org) role = "ADMIN";
+  }
+  if (!role || !CASH_ROLES.includes(role as (typeof CASH_ROLES)[number])) {
+    return {
+      ok: false,
+      error: "Ese usuario no puede usar Jarvis en esta empresa.",
+    };
   }
 
   await prisma.jarvisAccessToken.update({
@@ -66,10 +89,13 @@ export async function authenticateJarvis(
     row.user.email;
 
   return {
-    tokenId: row.id,
-    organizationId: row.organizationId,
-    userId: row.userId,
-    name,
-    role: member.role,
+    ok: true,
+    actor: {
+      tokenId: row.id,
+      organizationId: row.organizationId,
+      userId: row.userId,
+      name,
+      role,
+    },
   };
 }

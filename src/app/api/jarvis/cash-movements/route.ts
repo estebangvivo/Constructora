@@ -19,10 +19,11 @@ export const runtime = "nodejs";
  * project o projectId son opcionales. En un egreso imputan una orden de pago; en un ingreso, un recibo.
  */
 export async function POST(request: Request) {
-  const actor = await authenticateJarvis(request);
-  if (!actor) {
-    return NextResponse.json({ ok: false, error: "No autorizado." }, { status: 401 });
+  const auth = await authenticateJarvis(request);
+  if (!auth.ok) {
+    return NextResponse.json({ ok: false, error: auth.error }, { status: 401 });
   }
+  const actor = auth.actor;
 
   const idempotencyKey = readIdempotencyKey(request);
   if (idempotencyKey === "invalid") {

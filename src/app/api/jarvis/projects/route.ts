@@ -15,10 +15,11 @@ export const runtime = "nodejs";
  * scope por defecto: open (borrador, activa, en pausa).
  */
 export async function GET(request: Request) {
-  const actor = await authenticateJarvis(request);
-  if (!actor) {
-    return NextResponse.json({ ok: false, error: "No autorizado." }, { status: 401 });
+  const auth = await authenticateJarvis(request);
+  if (!auth.ok) {
+    return NextResponse.json({ ok: false, error: auth.error }, { status: 401 });
   }
+  const actor = auth.actor;
 
   const scope = parseProjectScope(new URL(request.url).searchParams.get("scope"));
   if (scope === "invalid") {
