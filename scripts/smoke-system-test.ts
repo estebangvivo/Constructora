@@ -115,6 +115,65 @@ async function main() {
       pass("elige por código");
     } else fail("elige por código", byCode.kind);
 
+    const { interpretMessage } = await import(
+      "../src/features/telegram/lib/interpret"
+    );
+    const cobro = interpretMessage(
+      "cobré 150000 de Perez en la obra Casa Gomez en efectivo",
+    );
+    if (
+      cobro.intent === "receipt" &&
+      cobro.slots.amount === 150000 &&
+      cobro.slots.obra === "Casa Gomez" &&
+      cobro.slots.party === "Perez" &&
+      cobro.slots.method === "CASH"
+    ) {
+      pass("interpreta un cobro");
+    } else fail("interpreta un cobro", JSON.stringify(cobro));
+
+    const pago = interpretMessage(
+      "pagué 80000 al proveedor Corralón en la obra Casa Gomez",
+    );
+    if (
+      pago.intent === "payment" &&
+      pago.slots.amount === 80000 &&
+      pago.slots.party === "Corralón" &&
+      pago.slots.obra === "Casa Gomez"
+    ) {
+      pass("interpreta un pago");
+    } else fail("interpreta un pago", JSON.stringify(pago));
+
+    const avance = interpretMessage(
+      "avance de obra Casa Gomez partida hormigón 20%",
+    );
+    if (
+      avance.intent === "certification" &&
+      avance.slots.percent === 20 &&
+      avance.slots.partida === "hormigón" &&
+      avance.slots.obra === "Casa Gomez"
+    ) {
+      pass("interpreta un avance");
+    } else fail("interpreta un avance", JSON.stringify(avance));
+
+    const parte = interpretMessage(
+      "parte diario obra Casa Gomez 8 oficiales clima soleado",
+    );
+    if (
+      parte.intent === "daily" &&
+      parte.slots.obra === "Casa Gomez" &&
+      parte.slots.headcount === 8 &&
+      parte.slots.weather === "CLEAR"
+    ) {
+      pass("interpreta un parte");
+    } else fail("interpreta un parte", JSON.stringify(parte));
+
+    const factura = interpretMessage(
+      "cargar este gasto en la obra Casa Gomez",
+    );
+    if (factura.intent === "invoice" && factura.slots.obra === "Casa Gomez") {
+      pass("interpreta una factura");
+    } else fail("interpreta una factura", JSON.stringify(factura));
+
     const previous = process.env.TELEGRAM_WEBHOOK_SECRET;
     process.env.TELEGRAM_WEBHOOK_SECRET = "secreto-test";
     if (!isValidTelegramWebhookSecret("otro")) pass("rechaza secreto ajeno");

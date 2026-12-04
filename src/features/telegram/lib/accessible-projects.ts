@@ -21,6 +21,17 @@ export async function userCanUseTelegramPurchases(
   return count > 0;
 }
 
+export async function listTelegramOrganizations(userId: string): Promise<
+  Array<{ id: string; name: string }>
+> {
+  const memberships = await prisma.organizationMember.findMany({
+    where: { userId, role: { in: TELEGRAM_PURCHASE_ROLES } },
+    select: { organization: { select: { id: true, name: true } } },
+    orderBy: { organization: { name: "asc" } },
+  });
+  return memberships.map((row) => row.organization);
+}
+
 export async function listTelegramProjects(
   userId: string,
 ): Promise<AccessibleProject[]> {

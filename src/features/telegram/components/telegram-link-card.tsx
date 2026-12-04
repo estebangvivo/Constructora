@@ -51,12 +51,13 @@ export function TelegramLinkCard({ initial }: { initial: TelegramLinkView }) {
   return (
     <section className="mb-8 rounded-md border border-border bg-surface/60 p-4">
       <h2 className="font-display text-lg tracking-tight">
-        Cargar facturas por Telegram
+        Cargar datos por Telegram
       </h2>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-        Vinculá tu usuario y mandale al bot la foto de la factura con el texto
-        “cargar este gasto en la obra Casa Gomez”. Queda en borrador en Compras,
-        para revisarla y confirmarla.
+        Vinculá tu usuario y escribile como si cargaras en el sistema: cobros,
+        pagos, avance, parte diario, punch list, facturas y el resto. /ayuda
+        en el chat lista las frases. Cobros, pagos y facturas quedan en
+        borrador; el stock y la caja se anotan al momento.
       </p>
 
       {!view.configured ? (

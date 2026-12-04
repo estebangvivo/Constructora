@@ -336,8 +336,23 @@ model User {
   featureRequestMessages  FeatureRequestMessage[]
   platformSystemExpenses  PlatformSystemExpense[] @relation("PlatformSystemExpenseCreator")
   telegramPendingUpload   TelegramPendingUpload?
+  telegramDialog          TelegramDialog?
 
   @@map("users")
+}
+
+/// Conversación en curso con el bot (qué está cargando y qué falta).
+model TelegramDialog {
+  userId    String   @id
+  intent    String?
+  awaiting  String?
+  slots     Json     @default("{}")
+  updatedAt DateTime @updatedAt
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("telegram_dialogs")
 }
 
 /// Foto o PDF recibido por Telegram, a la espera del nombre de la obra.
