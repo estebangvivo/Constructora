@@ -260,6 +260,8 @@ model Organization {
   notifications            AppNotification[]
   featureRequests          FeatureRequest[]
   proposals                Proposal[]
+  jarvisAccessTokens       JarvisAccessToken[]
+  jarvisCashIdempotency    JarvisCashIdempotency[]
 
   @@map("organizations")
 }
@@ -330,6 +332,7 @@ model User {
   featureRequestsDecided  FeatureRequest[]  @relation("FeatureRequestDecider")
   featureRequestMessages  FeatureRequestMessage[]
   platformSystemExpenses  PlatformSystemExpense[] @relation("PlatformSystemExpenseCreator")
+  jarvisAccessTokens      JarvisAccessToken[]
 
   @@map("users")
 }
@@ -1760,6 +1763,38 @@ model CashMovement {
   @@index([sessionId])
   @@index([sourceSessionId])
   @@map("cash_movements")
+}
+
+/// Token de Jarvis para anotar en la caja a nombre de un usuario real.
+model JarvisAccessToken {
+  id             String    @id @default(cuid())
+  organizationId String
+  userId         String
+  tokenHash      String    @unique
+  tokenPrefix    String
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, userId, revokedAt])
+  @@map("jarvis_access_tokens")
+}
+
+/// Evita duplicar un movimiento si Jarvis reintenta la misma confirmación.
+model JarvisCashIdempotency {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String
+  movementId     String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+  @@map("jarvis_cash_idempotency")
 }
 
 enum BankMovementType {

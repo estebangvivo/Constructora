@@ -11,6 +11,8 @@ import {
   formatCashMoney,
 } from "@/features/treasury/lib/cash-labels";
 import { formatDateAR } from "@/lib/format-date";
+import { JarvisCashCard } from "@/features/jarvis/components/jarvis-cash-card";
+import { getJarvisTokenView } from "@/features/jarvis/actions/token-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +36,12 @@ export default async function CashHubPage() {
       <p className="mt-1 text-muted-foreground">
         Caja diaria operativa y caja tesorería que acumula los cierres.
       </p>
+
+      {canManage ? (
+        <JarvisCashCard
+          initial={await getJarvisTokenView(session.organizationId, session.user.id)}
+        />
+      ) : null}
 
       <dl className="mt-8 grid gap-4 sm:grid-cols-2">
         <div className="border-l-2 border-accent pl-3">

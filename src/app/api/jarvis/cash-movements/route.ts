@@ -1,0 +1,89 @@
+import { revalidatePath } from "next/cache";
+import { NextResponse } from "next/server";
+import { authenticateJarvis } from "@/features/jarvis/lib/auth";
+import {
+  parseCashDirection,
+  postJarvisCashMovement,
+  readIdempotencyKey,
+} from "@/features/jarvis/lib/cash-api";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+/**
+ * Anota un ingreso o egreso en la caja diaria abierta.
+ * Authorization: Bearer <token>
+ * Idempotency-Key opcional: reintentar la misma clave no duplica el movimiento.
+ *
+ * { "direction": "EXPENSE", "amount": 15000, "description": "pago de ferretería", "currency": "ARS" }
+ */
+export async function POST(request: Request) {
+  const actor = await authenticateJarvis(request);
+  if (!actor) {
+    return NextResponse.json({ ok: false, error: "No autorizado." }, { status: 401 });
+  }
+
+  const idempotencyKey = readIdempotencyKey(request);
+  if (idempotencyKey === "invalid") {
+    return NextResponse.json(
+      { ok: false, error: "Idempotency-Key inválida." },
+      { status: 400 },
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "El cuerpo no es JSON." }, { status: 400 });
+  }
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ ok: false, error: "El cuerpo no es JSON." }, { status: 400 });
+  }
+
+  const record = body as Record<string, unknown>;
+  const direction = parseCashDirection(record.direction);
+  if (!direction) {
+    return NextResponse.json(
+      { ok: false, error: "direction tiene que ser INCOME o EXPENSE." },
+      { status: 400 },
+    );
+  }
+  const amount = typeof record.amount === "number" ? record.amount : Number(record.amount);
+  if (!Number.isFinite(amount)) {
+    return NextResponse.json({ ok: false, error: "El monto no es válido." }, { status: 400 });
+  }
+  const description = typeof record.description === "string" ? record.description : "";
+  const currency = typeof record.currency === "string" ? record.currency : "ARS";
+
+  try {
+    const result = await postJarvisCashMovement({
+      actor,
+      direction,
+      amount,
+      description,
+      currency,
+      idempotencyKey,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        { ok: false, error: result.error },
+        { status: result.status },
+      );
+    }
+    revalidatePath("/treasury");
+    revalidatePath("/treasury/cash");
+    revalidatePath(`/treasury/cash/sessions/${result.movement.sessionId}`);
+    return NextResponse.json({
+      ok: true,
+      replayed: result.replayed,
+      movement: result.movement,
+    });
+  } catch (error) {
+    console.error("jarvis cash movement", error);
+    return NextResponse.json(
+      { ok: false, error: "No se pudo registrar el movimiento." },
+      { status: 500 },
+    );
+  }
+}
