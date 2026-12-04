@@ -15,7 +15,8 @@ export const runtime = "nodejs";
  * Authorization: Bearer <token>
  * Idempotency-Key opcional: reintentar la misma clave no duplica el movimiento.
  *
- * { "direction": "EXPENSE", "amount": 15000, "description": "pago de ferretería", "currency": "ARS" }
+ * { "direction": "EXPENSE", "amount": 15000, "description": "pago de ferretería", "currency": "ARS", "project": "Casa Gomez" }
+ * project o projectId son opcionales. Si vienen, el egreso queda imputado a esa obra abierta.
  */
 export async function POST(request: Request) {
   const actor = await authenticateJarvis(request);
@@ -55,6 +56,8 @@ export async function POST(request: Request) {
   }
   const description = typeof record.description === "string" ? record.description : "";
   const currency = typeof record.currency === "string" ? record.currency : "ARS";
+  const projectId = typeof record.projectId === "string" ? record.projectId : null;
+  const project = typeof record.project === "string" ? record.project : null;
 
   try {
     const result = await postJarvisCashMovement({
@@ -64,20 +67,37 @@ export async function POST(request: Request) {
       description,
       currency,
       idempotencyKey,
+      projectId,
+      project,
     });
     if (!result.ok) {
       return NextResponse.json(
-        { ok: false, error: result.error },
+        {
+          ok: false,
+          error: result.error,
+          ...("projects" in result && result.projects
+            ? { projects: result.projects }
+            : {}),
+        },
         { status: result.status },
       );
     }
     revalidatePath("/treasury");
     revalidatePath("/treasury/cash");
+    revalidatePath("/treasury/payment-orders");
     revalidatePath(`/treasury/cash/sessions/${result.movement.sessionId}`);
+    if (result.paymentOrder) {
+      revalidatePath(`/treasury/payment-orders/${result.paymentOrder.id}`);
+    }
+    if (result.project) {
+      revalidatePath(`/projects/${result.project.id}`);
+    }
     return NextResponse.json({
       ok: true,
       replayed: result.replayed,
       movement: result.movement,
+      project: result.project,
+      paymentOrder: result.paymentOrder,
     });
   } catch (error) {
     console.error("jarvis cash movement", error);
