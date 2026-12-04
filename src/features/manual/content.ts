@@ -337,10 +337,12 @@ export const MANUAL_SECTIONS: ManualSection[] = [
       "Obra → Compras → Nueva factura.",
       "Subí el PDF/imagen, revisá proveedor, montos y líneas (categoría para inventario).",
       "Cuando esté correcto: Confirmar. La factura queda bloqueada y el stock se actualiza.",
+      "Por Telegram: en Inicio generá un código, vinculá el bot y mandale la foto con el texto “cargar este gasto en la obra” y el nombre. El mismo chat también carga cobros, pagos, avance, parte diario y el resto: escribí /ayuda.",
     ],
     tips: [
       "Estados: Borrador → Confirmada (o Cancelada).",
       "Si la extracción automática falla, completá las líneas a mano.",
+      "El bot solo carga si tu rol es Admin, Dirección o Residente, y la obra coincide con el nombre o el código.",
     ],
     shots: [
       {

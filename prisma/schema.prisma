@@ -295,6 +295,11 @@ model User {
   lastName     String?
   phone        String?
   avatarUrl    String?
+  /// Chat de Telegram vinculado para cargar facturas de compra.
+  telegramChatId        String?   @unique
+  telegramUsername      String?
+  telegramLinkCode      String?   @unique
+  telegramLinkExpiresAt DateTime?
   isActive     Boolean  @default(true)
   /// Última actividad (heartbeat) para presencia “en línea”
   lastSeenAt   DateTime?
@@ -330,8 +335,50 @@ model User {
   featureRequestsDecided  FeatureRequest[]  @relation("FeatureRequestDecider")
   featureRequestMessages  FeatureRequestMessage[]
   platformSystemExpenses  PlatformSystemExpense[] @relation("PlatformSystemExpenseCreator")
+  telegramPendingUpload   TelegramPendingUpload?
+  telegramDialog          TelegramDialog?
 
   @@map("users")
+}
+
+/// Conversación en curso con el bot (qué está cargando y qué falta).
+model TelegramDialog {
+  userId    String   @id
+  intent    String?
+  awaiting  String?
+  slots     Json     @default("{}")
+  updatedAt DateTime @updatedAt
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("telegram_dialogs")
+}
+
+/// Foto o PDF recibido por Telegram, a la espera del nombre de la obra.
+model TelegramPendingUpload {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  chatId       String
+  /// Ruta relativa dentro de data/telegram-pending
+  relativePath String
+  fileName     String
+  mimeType     String
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("telegram_pending_uploads")
+}
+
+/// update_id de Telegram ya aceptado, para no cargar dos veces la misma foto.
+model TelegramProcessedUpdate {
+  updateId  String   @id
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("telegram_processed_updates")
 }
 
 /// Pago de suscripción SaaS (alta o renovación de empresa).

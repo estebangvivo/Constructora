@@ -10,6 +10,9 @@ import { getOrganizationProfile } from "@/features/settings/queries/get-organiza
 import { organizationLogoSrc } from "@/features/settings/lib/organization-logo";
 import { getHomeDashboardData } from "@/features/dashboard/queries/get-home-dashboard";
 import { HomeDashboard } from "@/features/dashboard/components/home-dashboard";
+import { userCanUseTelegramPurchases } from "@/features/telegram/lib/accessible-projects";
+import { getTelegramLinkView } from "@/features/telegram/queries/link-status";
+import { TelegramLinkCard } from "@/features/telegram/components/telegram-link-card";
 
 export const dynamic = "force-dynamic";
 
@@ -45,9 +48,16 @@ export default async function HomePage({ searchParams }: PageProps) {
       ? { from: toDate, to: fromDate }
       : { from: fromDate, to: toDate };
 
-  const [organization, dashboard] = await Promise.all([
+  const canUseTelegram = session
+    ? await userCanUseTelegramPurchases(session.user.id)
+    : false;
+
+  const [organization, dashboard, telegramLink] = await Promise.all([
     session ? getOrganizationProfile() : Promise.resolve(null),
     session ? getHomeDashboardData(modules, validRange) : Promise.resolve(null),
+    canUseTelegram && session
+      ? getTelegramLinkView(session.user.id)
+      : Promise.resolve(null),
   ]);
   const logoUrl = organizationLogoSrc(organization?.logoUrl);
 
@@ -89,6 +99,8 @@ export default async function HomePage({ searchParams }: PageProps) {
           producción.
         </p>
       )}
+
+      {telegramLink ? <TelegramLinkCard initial={telegramLink} /> : null}
 
       {dashboard ? <HomeDashboard data={dashboard} /> : null}
 

@@ -126,6 +126,62 @@ export async function saveProjectUploadFile(input: {
   };
 }
 
+/** Guarda un PDF o imagen de factura ya leído en memoria (web o Telegram). */
+export async function saveInvoiceBuffer(input: {
+  projectId: string;
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
+}): Promise<{
+  fileUrl: string;
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+}> {
+  if (input.buffer.length <= 0) {
+    throw new Error("El archivo está vacío.");
+  }
+  if (input.buffer.length > MAX_BYTES) {
+    throw new Error("El archivo no puede superar 25 MB.");
+  }
+
+  const ext = extensionOf(input.fileName, input.mimeType);
+  const mime = input.mimeType || "application/octet-stream";
+  const ok =
+    mime === "application/pdf" ||
+    mime.startsWith("image/") ||
+    ["pdf", "png", "jpg", "jpeg", "webp"].includes(ext);
+  if (!ok) {
+    throw new Error("La factura debe ser PDF o imagen (PNG/JPG/WEBP).");
+  }
+
+  const dir = path.join(
+    process.cwd(),
+    "public",
+    "uploads",
+    "invoices",
+    input.projectId,
+  );
+  await mkdir(dir, { recursive: true });
+
+  const safeBase =
+    input.fileName
+      .replace(/\.[^.]+$/, "")
+      .replace(/[^a-zA-Z0-9._-]+/g, "-")
+      .slice(0, 60)
+      .replace(/^-+|-+$/g, "") || "factura";
+  const unique = randomBytes(4).toString("hex");
+  const storedName = `${Date.now()}-${unique}-${safeBase}.${ext}`;
+  await writeFile(path.join(dir, storedName), input.buffer);
+
+  return {
+    fileUrl: `/uploads/invoices/${input.projectId}/${storedName}`,
+    fileName: input.fileName,
+    fileSize: input.buffer.length,
+    mimeType: mime,
+  };
+}
+
 const MEDIA_MAX_BYTES = 50 * 1024 * 1024;
 const MEDIA_MAX_FILES = 8;
 

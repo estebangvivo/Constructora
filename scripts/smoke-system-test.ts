@@ -52,6 +52,138 @@ async function main() {
     else fail("acepta fuerte", strong.error);
   });
 
+  await section("Telegram: obra y webhook", async () => {
+    const { extractObraQuery, obraQueryFromReply } = await import(
+      "../src/features/telegram/lib/parse-obra"
+    );
+    const { matchProjects } = await import(
+      "../src/features/telegram/lib/match-projects"
+    );
+    const { isValidTelegramWebhookSecret } = await import(
+      "../src/features/telegram/lib/webhook-auth"
+    );
+
+    const casa = extractObraQuery(
+      "cargar este gasto en la obra Casa Gomez",
+    );
+    if (casa === "Casa Gomez") pass("lee obra Casa Gomez");
+    else fail("lee obra Casa Gomez", String(casa));
+
+    const code = extractObraQuery("obra: OB-2026-001");
+    if (code === "OB-2026-001") pass("lee código de obra");
+    else fail("lee código de obra", String(code));
+
+    if (extractObraQuery("hola") === null) pass("ignora texto sin obra");
+    else fail("ignora texto sin obra", "devolvió un nombre");
+
+    const reply = obraQueryFromReply("Casa Gómez");
+    if (reply === "Casa Gómez") pass("respuesta suelta es el nombre");
+    else fail("respuesta suelta", String(reply));
+
+    const projects = [
+      {
+        id: "1",
+        name: "Casa Gómez",
+        code: "OB-1",
+        organizationName: "Buñas",
+      },
+      {
+        id: "2",
+        name: "Depósito Gomez",
+        code: "OB-2",
+        organizationName: "Buñas",
+      },
+      {
+        id: "3",
+        name: "Casa Gomez Norte",
+        code: "OB-3",
+        organizationName: "Buñas",
+      },
+    ];
+    const exact = matchProjects("Casa Gomez", projects);
+    if (exact.kind === "one" && exact.project.id === "1") {
+      pass("elige Casa Gómez");
+    } else fail("elige Casa Gómez", exact.kind);
+
+    const fuzzy = matchProjects("Gomez", projects);
+    if (fuzzy.kind === "many" && fuzzy.projects.length >= 2) {
+      pass("pide precisión si hay varias");
+    } else fail("ambiguo", fuzzy.kind);
+
+    const byCode = matchProjects("OB-2", projects);
+    if (byCode.kind === "one" && byCode.project.code === "OB-2") {
+      pass("elige por código");
+    } else fail("elige por código", byCode.kind);
+
+    const { interpretMessage } = await import(
+      "../src/features/telegram/lib/interpret"
+    );
+    const cobro = interpretMessage(
+      "cobré 150000 de Perez en la obra Casa Gomez en efectivo",
+    );
+    if (
+      cobro.intent === "receipt" &&
+      cobro.slots.amount === 150000 &&
+      cobro.slots.obra === "Casa Gomez" &&
+      cobro.slots.party === "Perez" &&
+      cobro.slots.method === "CASH"
+    ) {
+      pass("interpreta un cobro");
+    } else fail("interpreta un cobro", JSON.stringify(cobro));
+
+    const pago = interpretMessage(
+      "pagué 80000 al proveedor Corralón en la obra Casa Gomez",
+    );
+    if (
+      pago.intent === "payment" &&
+      pago.slots.amount === 80000 &&
+      pago.slots.party === "Corralón" &&
+      pago.slots.obra === "Casa Gomez"
+    ) {
+      pass("interpreta un pago");
+    } else fail("interpreta un pago", JSON.stringify(pago));
+
+    const avance = interpretMessage(
+      "avance de obra Casa Gomez partida hormigón 20%",
+    );
+    if (
+      avance.intent === "certification" &&
+      avance.slots.percent === 20 &&
+      avance.slots.partida === "hormigón" &&
+      avance.slots.obra === "Casa Gomez"
+    ) {
+      pass("interpreta un avance");
+    } else fail("interpreta un avance", JSON.stringify(avance));
+
+    const parte = interpretMessage(
+      "parte diario obra Casa Gomez 8 oficiales clima soleado",
+    );
+    if (
+      parte.intent === "daily" &&
+      parte.slots.obra === "Casa Gomez" &&
+      parte.slots.headcount === 8 &&
+      parte.slots.weather === "CLEAR"
+    ) {
+      pass("interpreta un parte");
+    } else fail("interpreta un parte", JSON.stringify(parte));
+
+    const factura = interpretMessage(
+      "cargar este gasto en la obra Casa Gomez",
+    );
+    if (factura.intent === "invoice" && factura.slots.obra === "Casa Gomez") {
+      pass("interpreta una factura");
+    } else fail("interpreta una factura", JSON.stringify(factura));
+
+    const previous = process.env.TELEGRAM_WEBHOOK_SECRET;
+    process.env.TELEGRAM_WEBHOOK_SECRET = "secreto-test";
+    if (!isValidTelegramWebhookSecret("otro")) pass("rechaza secreto ajeno");
+    else fail("rechaza secreto ajeno", "aceptó");
+    if (isValidTelegramWebhookSecret("secreto-test")) pass("acepta secreto");
+    else fail("acepta secreto", "rechazó");
+    if (previous === undefined) delete process.env.TELEGRAM_WEBHOOK_SECRET;
+    else process.env.TELEGRAM_WEBHOOK_SECRET = previous;
+  });
+
   await section("Validación de teléfono", async () => {
     const { isValidWhatsAppPhone, normalizeWhatsAppPhone } = await import(
       "../src/features/treasury/lib/share-message"
