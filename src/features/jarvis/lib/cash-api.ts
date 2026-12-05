@@ -23,6 +23,7 @@ import {
   resolveOpenProject,
   type OpenProject,
 } from "@/features/jarvis/lib/projects";
+import { resolveBudgetItem } from "@/features/jarvis/lib/budget-items";
 
 export function todayArgentina(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -118,17 +119,6 @@ function todayArgentinaDate() {
   return new Date(`${todayArgentina()}T12:00:00.000Z`);
 }
 
-async function singleBudgetItemId(projectId: string) {
-  const budgets = await prisma.budget.findMany({
-    where: { projectId },
-    orderBy: { updatedAt: "desc" },
-    select: { items: { select: { id: true }, take: 2 } },
-  });
-  const withItems = budgets.find((budget) => budget.items.length > 0);
-  if (!withItems || withItems.items.length !== 1) return null;
-  return withItems.items[0].id;
-}
-
 async function loadLinkedDocument(movementId: string, organizationId: string) {
   const movement = await prisma.cashMovement.findFirst({
     where: { id: movementId, organizationId },
@@ -147,6 +137,7 @@ async function loadLinkedDocument(movementId: string, organizationId: string) {
           take: 1,
           select: {
             budgetItemId: true,
+            budgetItem: { select: { id: true, code: true, description: true } },
             project: { select: { id: true, code: true, name: true } },
           },
         },
@@ -160,6 +151,7 @@ async function loadLinkedDocument(movementId: string, organizationId: string) {
             id: order.id,
             number: order.number,
             budgetItemAssigned: Boolean(line?.budgetItemId),
+            budgetItem: line?.budgetItem ?? null,
           }
         : null,
       receipt: null,
@@ -176,6 +168,7 @@ async function loadLinkedDocument(movementId: string, organizationId: string) {
           take: 1,
           select: {
             budgetItemId: true,
+            budgetItem: { select: { id: true, code: true, description: true } },
             project: { select: { id: true, code: true, name: true } },
           },
         },
@@ -190,6 +183,7 @@ async function loadLinkedDocument(movementId: string, organizationId: string) {
             id: receipt.id,
             number: receipt.number,
             budgetItemAssigned: Boolean(line?.budgetItemId),
+            budgetItem: line?.budgetItem ?? null,
           }
         : null,
     };
@@ -205,6 +199,8 @@ async function postExpenseOnProject(input: {
   description: string;
   currency: string;
   idempotencyKey?: string | null;
+  budgetItemId?: string | null;
+  budgetItem?: string | null;
 }) {
   const description = input.description.trim().slice(0, 240);
   if (!description) {
@@ -219,7 +215,12 @@ async function postExpenseOnProject(input: {
   }
 
   const key = input.idempotencyKey?.trim() || null;
-  const budgetItemId = await singleBudgetItemId(input.project.id);
+  const budgetItem = await resolveBudgetItem(input.project.id, {
+    budgetItemId: input.budgetItemId,
+    budgetItem: input.budgetItem,
+  });
+  if (!budgetItem.ok) return budgetItem;
+  const budgetItemId = budgetItem.budgetItemId;
 
   try {
     const created = await prisma.$transaction(async (tx) => {
@@ -366,6 +367,8 @@ async function postIncomeOnProject(input: {
   description: string;
   currency: string;
   idempotencyKey?: string | null;
+  budgetItemId?: string | null;
+  budgetItem?: string | null;
 }) {
   const description = input.description.trim().slice(0, 240);
   if (!description) {
@@ -380,7 +383,12 @@ async function postIncomeOnProject(input: {
   }
 
   const key = input.idempotencyKey?.trim() || null;
-  const budgetItemId = await singleBudgetItemId(input.project.id);
+  const budgetItem = await resolveBudgetItem(input.project.id, {
+    budgetItemId: input.budgetItemId,
+    budgetItem: input.budgetItem,
+  });
+  if (!budgetItem.ok) return budgetItem;
+  const budgetItemId = budgetItem.budgetItemId;
 
   try {
     const created = await prisma.$transaction(async (tx) => {
@@ -571,6 +579,8 @@ export async function postJarvisCashMovement(input: {
   idempotencyKey?: string | null;
   projectId?: string | null;
   project?: string | null;
+  budgetItemId?: string | null;
+  budgetItem?: string | null;
 }) {
   const currency = normalizeCurrency(input.currency ?? "ARS");
   const wantsProject = Boolean(input.projectId?.trim() || input.project?.trim());
@@ -613,6 +623,8 @@ export async function postJarvisCashMovement(input: {
       description: input.description,
       currency,
       idempotencyKey: input.idempotencyKey,
+      budgetItemId: input.budgetItemId,
+      budgetItem: input.budgetItem,
     });
   }
 

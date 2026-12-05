@@ -15,8 +15,9 @@ export const runtime = "nodejs";
  * Authorization: Bearer <token>
  * Idempotency-Key opcional: reintentar la misma clave no duplica el movimiento.
  *
- * { "direction": "INCOME", "amount": 15000, "description": "certificación marzo", "currency": "ARS", "project": "Casa Gomez" }
+ * { "direction": "INCOME", "amount": 15000, "description": "certificación marzo", "currency": "ARS", "project": "Casa Gomez", "budgetItem": "01.01" }
  * project o projectId son opcionales. En un egreso imputan una orden de pago; en un ingreso, un recibo.
+ * Si la obra tiene varias partidas y no viene budgetItem, responde 409 con la lista.
  */
 export async function POST(request: Request) {
   const auth = await authenticateJarvis(request);
@@ -59,6 +60,8 @@ export async function POST(request: Request) {
   const currency = typeof record.currency === "string" ? record.currency : "ARS";
   const projectId = typeof record.projectId === "string" ? record.projectId : null;
   const project = typeof record.project === "string" ? record.project : null;
+  const budgetItemId = typeof record.budgetItemId === "string" ? record.budgetItemId : null;
+  const budgetItem = typeof record.budgetItem === "string" ? record.budgetItem : null;
 
   try {
     const result = await postJarvisCashMovement({
@@ -70,6 +73,8 @@ export async function POST(request: Request) {
       idempotencyKey,
       projectId,
       project,
+      budgetItemId,
+      budgetItem,
     });
     if (!result.ok) {
       return NextResponse.json(
@@ -78,6 +83,9 @@ export async function POST(request: Request) {
           error: result.error,
           ...("projects" in result && result.projects
             ? { projects: result.projects }
+            : {}),
+          ...("budgetItems" in result && result.budgetItems
+            ? { budgetItems: result.budgetItems }
             : {}),
         },
         { status: result.status },
