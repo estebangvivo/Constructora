@@ -20,6 +20,7 @@ export function jarvisError(
     parties?: unknown;
     budgetItems?: unknown;
     read?: unknown;
+    askAssignBudgetItem?: boolean;
   },
 ) {
   return NextResponse.json(
@@ -32,6 +33,7 @@ export function jarvisError(
       ...(result.parties ? { parties: result.parties } : {}),
       ...(result.budgetItems ? { budgetItems: result.budgetItems } : {}),
       ...(result.read ? { read: result.read } : {}),
+      ...(result.askAssignBudgetItem ? { askAssignBudgetItem: true } : {}),
     },
     { status: result.status },
   );

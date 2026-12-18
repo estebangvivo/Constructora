@@ -25,7 +25,7 @@ import {
 } from "@/features/jarvis/lib/projects";
 import {
   resolveBudgetItem,
-  resolveOptionalBudgetItem,
+  resolveReceiptBudgetItem,
 } from "@/features/jarvis/lib/budget-items";
 
 export function todayArgentina(): string {
@@ -372,6 +372,7 @@ async function postIncomeOnProject(input: {
   idempotencyKey?: string | null;
   budgetItemId?: string | null;
   budgetItem?: string | null;
+  skipBudgetItem?: boolean | null;
 }) {
   const description = input.description.trim().slice(0, 240);
   if (!description) {
@@ -386,9 +387,10 @@ async function postIncomeOnProject(input: {
   }
 
   const key = input.idempotencyKey?.trim() || null;
-  const budgetItem = await resolveOptionalBudgetItem(input.project.id, {
+  const budgetItem = await resolveReceiptBudgetItem(input.project.id, {
     budgetItemId: input.budgetItemId,
     budgetItem: input.budgetItem,
+    skipBudgetItem: input.skipBudgetItem,
   });
   if (!budgetItem.ok) return budgetItem;
   const budgetItemId = budgetItem.budgetItemId;
@@ -584,6 +586,7 @@ export async function postJarvisCashMovement(input: {
   project?: string | null;
   budgetItemId?: string | null;
   budgetItem?: string | null;
+  skipBudgetItem?: boolean | null;
 }) {
   const currency = normalizeCurrency(input.currency ?? "ARS");
   const wantsProject = Boolean(input.projectId?.trim() || input.project?.trim());
@@ -617,9 +620,19 @@ export async function postJarvisCashMovement(input: {
         error: "La obra se asocia a un ingreso o a un egreso.",
       };
     }
-    const postOnProject =
-      input.direction === "EXPENSE" ? postExpenseOnProject : postIncomeOnProject;
-    return postOnProject({
+    if (input.direction === "EXPENSE") {
+      return postExpenseOnProject({
+        actor: input.actor,
+        project: resolved.project,
+        amount: input.amount,
+        description: input.description,
+        currency,
+        idempotencyKey: input.idempotencyKey,
+        budgetItemId: input.budgetItemId,
+        budgetItem: input.budgetItem,
+      });
+    }
+    return postIncomeOnProject({
       actor: input.actor,
       project: resolved.project,
       amount: input.amount,
@@ -628,6 +641,7 @@ export async function postJarvisCashMovement(input: {
       idempotencyKey: input.idempotencyKey,
       budgetItemId: input.budgetItemId,
       budgetItem: input.budgetItem,
+      skipBudgetItem: input.skipBudgetItem,
     });
   }
 

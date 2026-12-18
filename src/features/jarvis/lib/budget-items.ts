@@ -102,13 +102,33 @@ export async function resolveBudgetItem(
   };
 }
 
-/** Recibo: la partida es opcional. Solo se resuelve si el pedido nombra una. */
-export async function resolveOptionalBudgetItem(
+/**
+ * Recibo: antes de guardar, hay que saber si se imputa a una partida.
+ * skipBudgetItem true lo deja sin partida. Si nombra una, se usa esa.
+ * Si la obra tiene partidas y no hubo respuesta, Jarvis tiene que preguntar.
+ */
+export async function resolveReceiptBudgetItem(
   projectId: string,
-  input: { budgetItemId?: string | null; budgetItem?: string | null },
+  input: {
+    budgetItemId?: string | null;
+    budgetItem?: string | null;
+    skipBudgetItem?: boolean | null;
+  },
 ) {
+  if (input.skipBudgetItem) return { ok: true as const, budgetItemId: null };
   const budgetItemId = input.budgetItemId?.trim() ?? "";
   const query = input.budgetItem?.trim() ?? "";
-  if (!budgetItemId && !query) return { ok: true as const, budgetItemId: null };
-  return resolveBudgetItem(projectId, input);
+  if (budgetItemId || query) return resolveBudgetItem(projectId, input);
+
+  const budget = await listBudgetItemChoices(projectId);
+  const items = budget?.items ?? [];
+  if (items.length === 0) return { ok: true as const, budgetItemId: null };
+  return {
+    ok: false as const,
+    status: 409,
+    error:
+      "Preguntale si este recibo se imputa a una partida. Si no, reenviá skipBudgetItem: true. Si sí, mandá budgetItem con el código de una de la lista.",
+    budgetItems: items,
+    askAssignBudgetItem: true as const,
+  };
 }
