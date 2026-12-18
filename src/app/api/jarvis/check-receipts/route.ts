@@ -49,6 +49,7 @@ export async function POST(request: Request) {
   let clientId: string | null = null;
   let budgetItem: string | null = null;
   let budgetItemId: string | null = null;
+  let skipBudgetItem = false;
   let description: string | null = null;
   let currency: string | null = null;
   let file: File | null = null;
@@ -85,6 +86,7 @@ export async function POST(request: Request) {
     clientId = field(form, "clientId") || null;
     budgetItem = field(form, "budgetItem") || null;
     budgetItemId = field(form, "budgetItemId") || null;
+    skipBudgetItem = field(form, "skipBudgetItem") === "true";
     description = field(form, "description") || null;
     currency = field(form, "currency") || null;
   } else {
@@ -109,6 +111,7 @@ export async function POST(request: Request) {
     clientId = typeof body.clientId === "string" ? body.clientId : null;
     budgetItem = typeof body.budgetItem === "string" ? body.budgetItem : null;
     budgetItemId = typeof body.budgetItemId === "string" ? body.budgetItemId : null;
+    skipBudgetItem = body.skipBudgetItem === true || body.skipBudgetItem === "true";
     description = typeof body.description === "string" ? body.description : null;
     currency = typeof body.currency === "string" ? body.currency : null;
   }
@@ -122,6 +125,7 @@ export async function POST(request: Request) {
       clientId,
       budgetItem,
       budgetItemId,
+      skipBudgetItem,
       description,
       currency,
       file,

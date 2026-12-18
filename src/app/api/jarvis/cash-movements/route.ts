@@ -18,7 +18,8 @@ export const runtime = "nodejs";
  * { "direction": "INCOME", "amount": 15000, "description": "certificación marzo", "currency": "ARS", "project": "Casa Gomez", "budgetItem": "01.01" }
  * project o projectId son opcionales. En un egreso imputan una orden de pago; en un ingreso, un recibo.
  * En un egreso, si la obra tiene varias partidas y no viene budgetItem, responde 409 con la lista.
- * En un ingreso la partida es opcional: si no viene, el recibo queda sin partida.
+ * En un ingreso, si la obra tiene partidas, responde 409 con askAssignBudgetItem para que Jarvis pregunte.
+ * skipBudgetItem: true guarda ese recibo sin partida.
  */
 export async function POST(request: Request) {
   const auth = await authenticateJarvis(request);
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
   const project = typeof record.project === "string" ? record.project : null;
   const budgetItemId = typeof record.budgetItemId === "string" ? record.budgetItemId : null;
   const budgetItem = typeof record.budgetItem === "string" ? record.budgetItem : null;
+  const skipBudgetItem = record.skipBudgetItem === true || record.skipBudgetItem === "true";
 
   try {
     const result = await postJarvisCashMovement({
@@ -76,6 +78,7 @@ export async function POST(request: Request) {
       project,
       budgetItemId,
       budgetItem,
+      skipBudgetItem,
     });
     if (!result.ok) {
       return NextResponse.json(
@@ -87,6 +90,9 @@ export async function POST(request: Request) {
             : {}),
           ...("budgetItems" in result && result.budgetItems
             ? { budgetItems: result.budgetItems }
+            : {}),
+          ...("askAssignBudgetItem" in result && result.askAssignBudgetItem
+            ? { askAssignBudgetItem: true }
             : {}),
         },
         { status: result.status },
