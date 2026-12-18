@@ -23,7 +23,10 @@ import {
   resolveOpenProject,
   type OpenProject,
 } from "@/features/jarvis/lib/projects";
-import { resolveBudgetItem } from "@/features/jarvis/lib/budget-items";
+import {
+  resolveBudgetItem,
+  resolveOptionalBudgetItem,
+} from "@/features/jarvis/lib/budget-items";
 
 export function todayArgentina(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -383,7 +386,7 @@ async function postIncomeOnProject(input: {
   }
 
   const key = input.idempotencyKey?.trim() || null;
-  const budgetItem = await resolveBudgetItem(input.project.id, {
+  const budgetItem = await resolveOptionalBudgetItem(input.project.id, {
     budgetItemId: input.budgetItemId,
     budgetItem: input.budgetItem,
   });

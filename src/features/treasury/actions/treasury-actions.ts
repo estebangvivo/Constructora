@@ -203,6 +203,28 @@ function revalidateTreasury(projectIds: string[], doc?: { kind: "receipt" | "pay
   }
 }
 
+async function assertBudgetItemsMatchProjects(
+  lines: { projectId?: string; budgetItemId?: string }[],
+) {
+  const ids = [
+    ...new Set(lines.map((line) => line.budgetItemId?.trim() ?? "").filter(Boolean)),
+  ];
+  if (ids.length === 0) return null;
+  const items = await prisma.budgetItem.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, budget: { select: { projectId: true } } },
+  });
+  const projectByItem = new Map(items.map((item) => [item.id, item.budget.projectId]));
+  for (const line of lines) {
+    const budgetItemId = line.budgetItemId?.trim();
+    if (!budgetItemId) continue;
+    if (projectByItem.get(budgetItemId) !== line.projectId) {
+      return "La partida no pertenece a la obra de la línea.";
+    }
+  }
+  return null;
+}
+
 async function assertProjectsInOrg(
   organizationId: string,
   projectIds: string[],
@@ -242,18 +264,13 @@ export async function createReceipt(
         error: "Cada línea del recibo debe tener una obra.",
       };
     }
-    if (lines.some((l) => !l.budgetItemId?.trim())) {
-      return {
-        ok: false,
-        error:
-          "Cada línea del recibo debe tener una partida del presupuesto para imputar.",
-      };
-    }
 
     await assertProjectsInOrg(
       session.organizationId,
       lines.map((l) => l.projectId ?? ""),
     );
+    const partidaError = await assertBudgetItemsMatchProjects(lines);
+    if (partidaError) return { ok: false, error: partidaError };
 
     const totalAmount = Number(sumAmounts(lines).toString());
     const payments = resolvePayments(input, totalAmount);
@@ -1068,5 +1085,151 @@ export async function syncPostedDocumentToCash(
   } catch (error) {
     console.error("syncPostedDocumentToCash", error);
     return failFromError(error, "No se pudo registrar el movimiento en caja.");
+  }
+}
+
+function roundMoney(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Imputa una línea de recibo ya cargada a una o varias partidas.
+ * Lo que no se asigna queda en la misma línea, sin partida.
+ * Si el recibo está imputado, recalcula el ingreso real de las partidas.
+ */
+export async function assignReceiptLinePartidas(input: {
+  receiptId: string;
+  lineId: string;
+  allocations: { budgetItemId: string; amount: number }[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const session = await requireSession();
+    if (!canManage(session.organizationRole)) {
+      return { ok: false, error: "Sin permiso." };
+    }
+
+    const merged = new Map<string, number>();
+    for (const raw of input.allocations) {
+      const budgetItemId = raw.budgetItemId?.trim();
+      const amount = roundMoney(Number(raw.amount) || 0);
+      if (!budgetItemId || amount <= 0) continue;
+      merged.set(budgetItemId, roundMoney((merged.get(budgetItemId) ?? 0) + amount));
+    }
+    const allocations = [...merged.entries()].map(([budgetItemId, amount]) => ({
+      budgetItemId,
+      amount,
+    }));
+
+    const result = await prisma.$transaction(async (tx) => {
+      const receipt = await tx.receipt.findFirst({
+        where: { id: input.receiptId, organizationId: session.organizationId },
+        select: { id: true, status: true },
+      });
+      if (!receipt) return { ok: false as const, error: "Recibo no encontrado." };
+      if (receipt.status === "CANCELLED") {
+        return { ok: false as const, error: "El recibo está anulado." };
+      }
+
+      const line = await tx.receiptLine.findFirst({
+        where: { id: input.lineId, receiptId: receipt.id },
+      });
+      if (!line) return { ok: false as const, error: "Línea no encontrada." };
+      if (!line.projectId) {
+        return { ok: false as const, error: "La línea no tiene obra." };
+      }
+
+      const lineAmount = roundMoney(toNumber(line.amount));
+      const assigned = roundMoney(
+        allocations.reduce((sum, item) => sum + item.amount, 0),
+      );
+      if (assigned - lineAmount > 0.009) {
+        return {
+          ok: false as const,
+          error: "La suma de las partidas supera el monto de la línea.",
+        };
+      }
+
+      if (allocations.length > 0) {
+        const items = await tx.budgetItem.findMany({
+          where: { id: { in: allocations.map((item) => item.budgetItemId) } },
+          select: { id: true, budget: { select: { projectId: true } } },
+        });
+        const projectByItem = new Map(
+          items.map((item) => [item.id, item.budget.projectId]),
+        );
+        if (
+          allocations.some(
+            (item) => projectByItem.get(item.budgetItemId) !== line.projectId,
+          )
+        ) {
+          return {
+            ok: false as const,
+            error: "La partida no pertenece a la obra de la línea.",
+          };
+        }
+      }
+
+      const remainder = roundMoney(lineAmount - assigned);
+      const chunks: { budgetItemId: string | null; amount: number }[] = [
+        ...allocations,
+      ];
+      if (remainder > 0.009 || chunks.length === 0) {
+        chunks.push({ budgetItemId: null, amount: chunks.length === 0 ? lineAmount : remainder });
+      }
+
+      const previousIds = [line.budgetItemId];
+      const shift = chunks.length - 1;
+      if (shift > 0) {
+        const later = await tx.receiptLine.findMany({
+          where: { receiptId: receipt.id, sortOrder: { gt: line.sortOrder } },
+          select: { id: true, sortOrder: true },
+        });
+        for (const other of later) {
+          await tx.receiptLine.update({
+            where: { id: other.id },
+            data: { sortOrder: other.sortOrder + shift },
+          });
+        }
+      }
+
+      await tx.receiptLine.update({
+        where: { id: line.id },
+        data: {
+          budgetItemId: chunks[0].budgetItemId,
+          amount: chunks[0].amount,
+        },
+      });
+      for (let index = 1; index < chunks.length; index += 1) {
+        await tx.receiptLine.create({
+          data: {
+            receiptId: receipt.id,
+            projectId: line.projectId,
+            budgetItemId: chunks[index].budgetItemId,
+            description: line.description,
+            amount: chunks[index].amount,
+            sortOrder: line.sortOrder + index,
+          },
+        });
+      }
+
+      if (receipt.status === "POSTED") {
+        await syncBudgetItemsFromTreasury(tx, session.organizationId, [
+          ...previousIds,
+          ...chunks.map((chunk) => chunk.budgetItemId),
+        ]);
+      }
+
+      return { ok: true as const, projectId: line.projectId };
+    });
+
+    if (!result.ok) return result;
+    revalidateTreasury([result.projectId], { kind: "receipt", id: input.receiptId });
+    return { ok: true };
+  } catch (error) {
+    console.error("assignReceiptLinePartidas", error);
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "No se pudo asignar la partida.",
+    };
   }
 }
