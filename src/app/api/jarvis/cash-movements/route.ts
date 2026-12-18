@@ -17,7 +17,8 @@ export const runtime = "nodejs";
  *
  * { "direction": "INCOME", "amount": 15000, "description": "certificación marzo", "currency": "ARS", "project": "Casa Gomez", "budgetItem": "01.01" }
  * project o projectId son opcionales. En un egreso imputan una orden de pago; en un ingreso, un recibo.
- * Si la obra tiene varias partidas y no viene budgetItem, responde 409 con la lista.
+ * En un egreso, si la obra tiene varias partidas y no viene budgetItem, responde 409 con la lista.
+ * En un ingreso la partida es opcional: si no viene, el recibo queda sin partida.
  */
 export async function POST(request: Request) {
   const auth = await authenticateJarvis(request);

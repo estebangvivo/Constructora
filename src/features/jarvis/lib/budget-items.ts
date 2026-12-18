@@ -101,3 +101,14 @@ export async function resolveBudgetItem(
     budgetItems: items,
   };
 }
+
+/** Recibo: la partida es opcional. Solo se resuelve si el pedido nombra una. */
+export async function resolveOptionalBudgetItem(
+  projectId: string,
+  input: { budgetItemId?: string | null; budgetItem?: string | null },
+) {
+  const budgetItemId = input.budgetItemId?.trim() ?? "";
+  const query = input.budgetItem?.trim() ?? "";
+  if (!budgetItemId && !query) return { ok: true as const, budgetItemId: null };
+  return resolveBudgetItem(projectId, input);
+}

@@ -5,7 +5,7 @@ import { ingestChecksFromPostedReceipt } from "@/features/treasury/lib/check-por
 import { normalizeCheckNumber } from "@/features/treasury/lib/check-number";
 import { applyReceiptCertificationBalances } from "@/features/treasury/lib/document-applications";
 import { resolveJarvisProject } from "@/features/jarvis/lib/projects";
-import { resolveBudgetItem } from "@/features/jarvis/lib/budget-items";
+import { resolveOptionalBudgetItem } from "@/features/jarvis/lib/budget-items";
 import { resolveParty } from "@/features/jarvis/lib/parties";
 import { text } from "@/features/jarvis/lib/text";
 import type { JarvisActor } from "@/features/jarvis/lib/auth";
@@ -107,7 +107,7 @@ export async function createJarvisCheckReceipt(
     };
   }
 
-  const budgetItem = await resolveBudgetItem(projectRow.id, {
+  const budgetItem = await resolveOptionalBudgetItem(projectRow.id, {
     budgetItemId: input.budgetItemId,
     budgetItem: input.budgetItem,
   });

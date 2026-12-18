@@ -6,6 +6,8 @@ import {
   hasCashMovementForDoc,
 } from "@/features/treasury/queries/list-treasury";
 import { TreasuryDocActions } from "@/features/treasury/components/treasury-doc-actions";
+import { ReceiptPartidaAssigner } from "@/features/treasury/components/receipt-partida-assigner";
+import { listBudgetItemsForProject } from "@/features/treasury/queries/list-treasury";
 import { ShareTreasuryDocButton } from "@/features/treasury/components/share-treasury-doc-button";
 import {
   formatMoney,
@@ -25,6 +27,26 @@ export default async function ReceiptDetailPage({ params }: PageProps) {
   const { id } = await params;
   const doc = await getReceiptById(id);
   if (!doc) notFound();
+
+  const projectIds = [
+    ...new Set(doc.lines.map((line) => line.projectId).filter((id): id is string => Boolean(id))),
+  ];
+  const budgetLists = await Promise.all(
+    projectIds.map(async (projectId) => ({
+      projectId,
+      items: await listBudgetItemsForProject(projectId),
+    })),
+  );
+  const itemsByProject = Object.fromEntries(
+    budgetLists.map((entry) => [
+      entry.projectId,
+      entry.items.map((item) => ({
+        id: item.id,
+        code: item.code,
+        description: item.description,
+      })),
+    ]),
+  );
 
   const [hasCashMovement, cashMovements] = await Promise.all([
     hasCashMovementForDoc({ receiptId: id }),
@@ -277,7 +299,7 @@ export default async function ReceiptDetailPage({ params }: PageProps) {
                 <td className="py-3 pr-3 text-muted-foreground">
                   {line.budgetItem
                     ? `${line.budgetItem.code} · ${line.budgetItem.description}`
-                    : "—"}
+                    : "Sin partida"}
                 </td>
                 <td className="py-3 text-right tabular-nums">
                   {formatMoney(Number(line.amount), doc.currency)}
@@ -287,6 +309,24 @@ export default async function ReceiptDetailPage({ params }: PageProps) {
           </tbody>
         </table>
       </div>
+
+      {doc.status !== "CANCELLED" && doc.lines.length > 0 && (
+        <ReceiptPartidaAssigner
+          receiptId={doc.id}
+          currency={doc.currency}
+          itemsByProject={itemsByProject}
+          lines={doc.lines.map((line) => ({
+            id: line.id,
+            description: line.description,
+            amount: Number(line.amount),
+            projectId: line.projectId,
+            projectLabel: line.project
+              ? `${line.project.code} · ${line.project.name}`
+              : null,
+            budgetItemId: line.budgetItemId,
+          }))}
+        />
+      )}
     </div>
   );
 }

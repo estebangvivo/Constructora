@@ -588,9 +588,13 @@ export function TreasuryDocumentForm({
           <div>
             <h3 className="font-medium">Líneas / imputación</h3>
             <p className="text-sm text-muted-foreground">
-              {singleLine
-                ? "El monto se toma de la suma de medios de pago. Marcá las partidas que quieras y tocá Listo."
-                : "Distribuí el total de medios de pago entre las partidas (una línea por partida al confirmar)."}
+              {kind === "receipt"
+                ? singleLine
+                  ? "El monto se toma de la suma de medios de pago. La partida es opcional: podés asignarla después, en el recibo."
+                  : "La partida es opcional. Si marcás varias, se reparte el monto; si no marcás ninguna, la asignás después."
+                : singleLine
+                  ? "El monto se toma de la suma de medios de pago. Marcá las partidas que quieras y tocá Listo."
+                  : "Distribuí el total de medios de pago entre las partidas (una línea por partida al confirmar)."}
               {partyId
                 ? ` Solo obras del ${partyLabel.toLowerCase()} seleccionado.`
                 : defaultProjectId
@@ -675,13 +679,16 @@ export function TreasuryDocumentForm({
                   <div className="block text-sm">
                     <span className="mb-1 block text-muted-foreground">
                       Partida(s) del presupuesto
+                      {kind === "receipt" ? " (opcional)" : ""}
                     </span>
                     <SearchableMultiSelect
                       values={line.budgetItemId ? [line.budgetItemId] : []}
                       disabled={!line.projectId}
                       placeholder={
                         line.projectId
-                          ? "Elegir una o más partidas…"
+                          ? kind === "receipt"
+                            ? "Opcional. Podés asignarla después."
+                            : "Elegir una o más partidas…"
                           : "Elegí obra primero"
                       }
                       searchPlaceholder="Buscar partida…"

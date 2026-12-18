@@ -191,7 +191,7 @@ export const MANUAL_SECTIONS: ManualSection[] = [
       "Si hay una Orden de Cambio aprobada, el estado puede pasar a Revisado y los montos de partida se actualizan.",
     ],
     tips: [
-      "Sin partidas no vas a poder certificar ni imputar bien recibos/OP a la obra.",
+      "Sin partidas no vas a poder certificar. Un recibo se puede cargar igual y asignarle las partidas después.",
       "Presupuesto cerrado (LOCKED): hay que reabrirlo si necesitás aplicar una ODC.",
     ],
     shots: [
@@ -377,7 +377,7 @@ export const MANUAL_SECTIONS: ManualSection[] = [
       "Recibos = cobros. Órdenes de pago = egresos. También bancos, depósitos y cheques (propios y de terceros).",
     steps: [
       "Menú Tesorería → Recibos u Órdenes de pago.",
-      "Creá el documento: fecha, cliente/proveedor o nombre libre, medio de pago, moneda y líneas (obra/partida + monto).",
+      "Creá el documento: fecha, cliente/proveedor o nombre libre, medio de pago, moneda y líneas (obra y monto). En el recibo la partida es opcional; en la orden de pago es obligatoria.",
       "Emitir y luego Imputar (POSTED) para que cuente en el control financiero.",
       "Si el medio es Efectivo, al imputar debe haber una caja diaria abierta en esa moneda.",
       "Cheques: cargá datos de vencimiento; el aviso superior avisa vencidos / por vencer según los días configurados en la empresa.",
@@ -416,7 +416,7 @@ export const MANUAL_SECTIONS: ManualSection[] = [
       "Registrá ingresos/egresos/ajustes manuales, o imputá recibos/OP en efectivo.",
       "Al final del día: Cerrar → arqueo (contado) → opcional transferir a tesorería.",
       "Caja tesorería acumula esos cierres y permite depósitos/extracciones de control.",
-      "Jarvis: en la misma pantalla generá un token y pegalo en el .env de Jarvis. Consulta la caja, lista las obras y pide el informe de una. También crea y edita obras, clientes y proveedores, arma presupuestos y certificaciones, sube facturas de compra y carga un recibo a partir de la foto de un cheque. Si faltan datos, los pide. Cuando hay varias partidas, pregunta a cuál imputar el gasto.",
+      "Jarvis: en la misma pantalla generá un token y pegalo en el .env de Jarvis. Consulta la caja, lista las obras y pide el informe de una. También crea y edita obras, clientes y proveedores, arma presupuestos y certificaciones, sube facturas de compra y carga un recibo a partir de la foto de un cheque. Si faltan datos, los pide. El recibo se puede cargar sin partida. Cuando hay varias partidas, pregunta a cuál imputar el gasto.",
     ],
     tips: [
       "Solo una caja diaria abierta por moneda a la vez.",
